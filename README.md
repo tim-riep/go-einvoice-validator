@@ -151,12 +151,35 @@ invoices with deliberate mistakes:
   schema-invalid documents in the messages (see above), and 2 documents in one
   warning. PEPPOL-EN16931-R120 is missing there because go-xslt 0.5.0 compares
   `xs:decimal` values with double precision, and the amounts differ in the 14th
-  decimal place.
+  decimal place ([go-xslt#63](https://github.com/tim-riep/go-xslt/issues/63)).
 
-A sample of 1,000 invoices from the
+All 100,000 invoices of the
 [Sinabis 100k](https://huggingface.co/datasets/sinabis-group/sinabis-100k-synthetic-zugferd-xrechnung)
-dataset (CC BY 4.0, not part of this repository) gives the same results and
-reports as well; all of them are acceptable.
+dataset (CC BY 4.0, not part of this repository) are acceptable for both, with
+the same message codes in the reports. For the first 1,000 the text of the HTML
+reports was compared too and is the same.
+
+### Speed
+
+The same 100,000 invoices (CII) on the command line, on an Apple M4 with 10
+cores and 24 GB of memory:
+
+| | go-einvoice-validator | KoSIT Validator 1.6.3, 10 runs of 10,000 |
+|---|---|---|
+| Total time | 425 s | 400 s |
+| Invoices per second | 235 | 250 |
+| CPU time per invoice | 35 ms | 7.8 ms |
+| Peak memory | 280 MB | 2.4 GB |
+
+Each was measured once, on battery power, so the total times are about equal.
+The original checks one document after the other on the command line and keeps
+all results in memory: with the default heap of 6 GB, a single run ran out of
+memory after about 61,000 invoices.
+
+This port needs about 4.5 times the CPU time and makes up for it by using all
+cores. One known reason is that go-xslt 0.5.0 can not reuse compiled XML Schemas
+([go-xslt#65](https://github.com/tim-riep/go-xslt/issues/65)), so they are
+compiled again for each document. The daemons were not compared.
 
 ## Development
 
