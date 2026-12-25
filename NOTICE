@@ -1,0 +1,59 @@
+go-einvoice-validator
+Copyright 2026 Tim Riep
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+================================================================================
+Derived from the KoSIT XML Validator
+================================================================================
+
+This product is a port to Go, and thereby a derivative work, of the
+
+  KoSIT XML Validator
+  Copyright 2017-2026 Koordinierungsstelle für IT-Standards (KoSIT)
+  https://github.com/itplr-kosit/validator
+  Licensed under the Apache License, Version 2.0
+
+It was ported from version 1.6.4-SNAPSHOT, commit
+6ac5167f2acad27df31263867e61d6698815c043. Most of the ideas in this product are
+KoSIT's work: the concept of scenarios, the processing model, the configuration,
+report input and assertion formats, the command line options and the HTTP
+interface.
+
+The NOTICE of the KoSIT XML Validator states, as far as it pertains to this
+product:
+
+  KoSIT XML Validator
+  Copyright 2017-2026 Koordinierungsstelle für IT-Standards (KoSIT)
+
+  This product includes software developed by
+  Koordinierungsstelle für IT-Standards (<https://xeinkauf.de/>).
+
+It further names the Java libraries of the original (Apache Commons, Jansi,
+picocli, Saxon-HE, JAXB, SLF4J). None of them is part of this product.
+
+Changes: all Java source files were translated to Go and restructured, and the
+XML, XSLT, XPath and XML Schema processing was moved to go-xslt. Go files with
+such content say so in their header. Copied without changes were:
+
+  internal/xsd/*.xsd, internal/xsd/identity.xsl
+  testdata/simple, testdata/invalid, testdata/versioning, testdata/assertions,
+  testdata/resolving, testdata/evil
+
+The web page of the daemon (daemon/index.html) is not taken from the original.
+
+go-einvoice-validator is not an official product of KoSIT and is neither
+endorsed nor supported by KoSIT. The name KoSIT is used only to describe the
+origin of the work.
+
+================================================================================
+Third-party components
+================================================================================
+
+  github.com/tim-riep/go-xslt - Apache-2.0 - Copyright 2026 Tim Riep
+  golang.org/x/text - BSD-3-Clause - Copyright 2009 The Go Authors
+  Go standard library (in binaries) - BSD-3-Clause - Copyright 2009 The Go Authors
+  FreeBSD msun e_exp.c (via Go math.Exp, in binaries) - Copyright (C) 2004 by
+    Sun Microsystems, Inc. All rights reserved.
+
+Their license texts are in THIRD-PARTY-LICENSES.md.
