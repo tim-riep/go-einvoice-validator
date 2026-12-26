@@ -47,6 +47,7 @@ type SchematronOutput struct {
 	Entries []SVRLEntry
 
 	root *node
+	size int // length of the SVRL document
 }
 
 // FailedAsserts returns the entries of kind FailedAssert.
@@ -98,6 +99,7 @@ func parseSVRL(s string) (*SchematronOutput, error) {
 		return nil, err
 	}
 	out := emptySchematronOutput()
+	out.size = len(s)
 	out.root.attrs = svrlKnownAttrs("schematron-output", n)
 	out.Title = n.attrValue("title")
 	for _, c := range n.elems(nsSVRL, "text") {
@@ -111,9 +113,14 @@ func parseSVRL(s string) (*SchematronOutput, error) {
 			continue
 		}
 		kind := SVRLKind(c.name.Local)
-		p := &node{name: c.name, attrs: svrlKnownAttrs(c.name.Local, c)}
+		var p *node
 		switch kind {
-		case ActivePattern, FiredRule:
+		case ActivePattern, FiredRule, FailedAssert, SuccessfulReport:
+			p = &node{name: c.name, attrs: svrlKnownAttrs(c.name.Local, c)}
+		default:
+			continue
+		}
+		switch kind {
 		case FailedAssert, SuccessfulReport:
 			for _, ref := range []string{"diagnostic-reference", "property-reference"} {
 				for _, r := range c.elems(nsSVRL, ref) {
@@ -127,8 +134,6 @@ func parseSVRL(s string) (*SchematronOutput, error) {
 			if t := c.elem(nsSVRL, "text"); t != nil {
 				p.children = append(p.children, svrlText(t))
 			}
-		default:
-			continue
 		}
 		out.root.children = append(out.root.children, p)
 		out.Entries = append(out.Entries, SVRLEntry{
@@ -140,17 +145,19 @@ func parseSVRL(s string) (*SchematronOutput, error) {
 	return out, nil
 }
 
+// svrlKnownAttrs removes the attributes of n that are not in svrlAttrs and
+// returns the others.
 func svrlKnownAttrs(elem string, n *node) []xml.Attr {
-	var r []xml.Attr
-	for _, a := range n.attrs {
-		if a.Name.Space == "" && slices.Contains(svrlAttrs[elem], a.Name.Local) {
-			if slices.Contains(svrlTokenAttrs, a.Name.Local) {
-				a.Value = token(a.Value)
-			}
-			r = append(r, a)
+	known := svrlAttrs[elem]
+	n.attrs = slices.DeleteFunc(n.attrs, func(a xml.Attr) bool {
+		return a.Name.Space != "" || !slices.Contains(known, a.Name.Local)
+	})
+	for i, a := range n.attrs {
+		if slices.Contains(svrlTokenAttrs, a.Name.Local) {
+			n.attrs[i].Value = token(a.Value)
 		}
 	}
-	return r
+	return n.attrs
 }
 
 // svrlText copies rich text: text, dir, span, emph and foreign elements.

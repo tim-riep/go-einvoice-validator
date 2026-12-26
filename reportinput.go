@@ -72,6 +72,11 @@ type ReportInput struct {
 // XML returns the createReportInput document.
 func (r *ReportInput) XML() string {
 	w := &xmlWriter{}
+	size := 4 << 10
+	for _, s := range r.Schematron {
+		size += s.Output.size
+	}
+	w.Grow(size)
 	w.start("in:createReportInput", "xmlns:in", nsReportInput, "xmlns:s", nsScenarios, "xmlns:svrl", nsSVRL,
 		"frameworkVersion", FrameworkVersion)
 	w.start("in:engine")

@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -177,12 +178,10 @@ func parseNode(s string) (*node, error) {
 		}
 		switch t := t.(type) {
 		case xml.StartElement:
-			n := &node{name: t.Name}
-			for _, a := range t.Attr {
-				if a.Name.Space != "xmlns" && (a.Name.Space != "" || a.Name.Local != "xmlns") {
-					n.attrs = append(n.attrs, a)
-				}
-			}
+			// The decoder makes a new slice for each element.
+			n := &node{name: t.Name, attrs: slices.DeleteFunc(t.Attr, func(a xml.Attr) bool {
+				return a.Name.Space == "xmlns" || a.Name.Space == "" && a.Name.Local == "xmlns"
+			})}
 			if len(stack) > 0 {
 				p := stack[len(stack)-1]
 				p.children = append(p.children, n)
@@ -215,7 +214,8 @@ var fixedPrefixes = map[string]string{nsReportInput: "in", nsScenarios: "s", nsS
 
 // start opens an element; attrs are name/value pairs.
 func (w *xmlWriter) start(name string, attrs ...string) {
-	w.WriteString("<" + name)
+	w.WriteByte('<')
+	w.WriteString(name)
 	for i := 0; i < len(attrs); i += 2 {
 		w.attr(attrs[i], attrs[i+1])
 	}
@@ -223,21 +223,29 @@ func (w *xmlWriter) start(name string, attrs ...string) {
 }
 
 func (w *xmlWriter) attr(name, value string) {
-	w.WriteString(" " + name + `="` + escapeXML(value) + `"`)
+	w.WriteByte(' ')
+	w.WriteString(name)
+	w.WriteString(`="`)
+	w.escape(value)
+	w.WriteByte('"')
 }
 
-func (w *xmlWriter) end(name string) { w.WriteString("</" + name + ">") }
+func (w *xmlWriter) end(name string) {
+	w.WriteString("</")
+	w.WriteString(name)
+	w.WriteByte('>')
+}
 
 func (w *xmlWriter) elem(name, text string, attrs ...string) {
 	w.start(name, attrs...)
-	w.WriteString(escapeXML(text))
+	w.escape(text)
 	w.end(name)
 }
 
 // node writes a tree. Elements of other namespaces declare them locally.
 func (w *xmlWriter) node(n *node) {
 	if n.name.Local == "" {
-		w.WriteString(escapeXML(n.text))
+		w.escape(n.text)
 		return
 	}
 	name := n.name.Local
@@ -245,7 +253,8 @@ func (w *xmlWriter) node(n *node) {
 	if fixed {
 		name = p + ":" + name
 	}
-	w.WriteString("<" + name)
+	w.WriteByte('<')
+	w.WriteString(name)
 	if !fixed {
 		w.attr("xmlns", n.name.Space)
 	}
@@ -268,29 +277,51 @@ func (w *xmlWriter) node(n *node) {
 	w.end(name)
 }
 
-// escapeXML escapes text for element content and attribute values. Characters
-// XML does not allow become U+FFFD.
+// escapeXML escapes text for element content and attribute values.
 func escapeXML(s string) string {
-	var b strings.Builder
-	for _, r := range s {
+	w := &xmlWriter{}
+	w.escape(s)
+	return w.String()
+}
+
+// escape writes text for element content and attribute values. Characters XML
+// does not allow and invalid UTF-8 become U+FFFD.
+func (w *xmlWriter) escape(s string) {
+	done := 0
+	for i, r := range s {
+		var esc string
 		switch {
 		case r == '&':
-			b.WriteString("&amp;")
+			esc = "&amp;"
 		case r == '<':
-			b.WriteString("&lt;")
+			esc = "&lt;"
 		case r == '>':
-			b.WriteString("&gt;")
+			esc = "&gt;"
 		case r == '"':
-			b.WriteString("&quot;")
-		case r == '\t' || r == '\n' || r == '\r':
-			fmt.Fprintf(&b, "&#%d;", r)
+			esc = "&quot;"
+		case r == '\t':
+			esc = "&#9;"
+		case r == '\n':
+			esc = "&#10;"
+		case r == '\r':
+			esc = "&#13;"
 		case r < 0x20 || r == 0xFFFE || r == 0xFFFF:
-			b.WriteRune(utf8.RuneError)
+			esc = "\uFFFD"
+		case r == utf8.RuneError:
+			// Either U+FFFD itself or one invalid byte.
+			if _, n := utf8.DecodeRuneInString(s[i:]); n > 1 {
+				continue
+			}
+			esc = "\uFFFD"
 		default:
-			b.WriteRune(r)
+			continue
 		}
+		w.WriteString(s[done:i])
+		w.WriteString(esc)
+		_, n := utf8.DecodeRuneInString(s[i:])
+		done = i + n
 	}
-	return b.String()
+	w.WriteString(s[done:])
 }
 
 // normalized applies the white space rule of xs:normalizedString.

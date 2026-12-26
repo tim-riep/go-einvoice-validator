@@ -95,8 +95,11 @@ func (c *Check) Check(ctx context.Context, input *Input) *Result {
 			r.validateSchematron(ctx, s)
 		}
 	}
-	r.validateReportInput(ctx)
-	r.createReport(ctx, s, wellformed)
+	reportInput := r.in.XML()
+	if !r.validateReportInput(ctx, reportInput) {
+		reportInput = r.in.XML() // with the new processing error
+	}
+	r.createReport(ctx, s, wellformed, reportInput)
 	r.computeAcceptance(ctx, s, wellformed)
 	if err := ctx.Err(); err != nil {
 		r.accept = Undefined
@@ -120,11 +123,15 @@ func (r *run) parse(ctx context.Context, content []byte) bool {
 		err = errors.New("premature end of file")
 	}
 	if err == nil {
-		err = diagnosticsError(engine.EvalXPathContext(ctx, engine.XPathRequest{Expression: "true()", Source: src}).Diagnostics)
-	}
-	if err == nil {
-		// Unlike the source parser, parse-xml refuses unbound prefixes.
-		err = diagnosticsError(engine.EvalXPathContext(ctx, engine.XPathRequest{Expression: "exists(" + xpathDocument(src) + ")"}).Diagnostics)
+		// parse-xml accepts less than the source parser: it also refuses
+		// unbound prefixes. For other mistakes the latter has the better message.
+		err = diagnosticsError(engine.EvalXPathContext(ctx, engine.XPathRequest{
+			Expression: "exists(parse-xml($doc))", Variables: map[string]string{"doc": src}}).Diagnostics)
+		if err != nil {
+			if e := diagnosticsError(engine.EvalXPathContext(ctx, engine.XPathRequest{Expression: "true()", Source: src}).Diagnostics); e != nil {
+				err = e
+			}
+		}
 	}
 	if err != nil {
 		msg := fmt.Sprintf("Error while reading resource %s: %v", r.name, err)
@@ -203,20 +210,23 @@ var reportInputSchema = sync.OnceValues(func() (*engine.Schema, error) {
 })
 
 // validateReportInput checks the report input against its schema, which finds
-// Schematron stylesheets whose output the framework does not define.
-func (r *run) validateReportInput(ctx context.Context) {
+// Schematron stylesheets whose output the framework does not define. If it is
+// not valid, that is recorded as a processing error.
+func (r *run) validateReportInput(ctx context.Context, input string) bool {
 	schema, err := reportInputSchema()
 	if err != nil {
 		r.fail("Can not load the schema of the report input: " + err.Error())
-		return
+		return false
 	}
-	res := schema.ValidateContext(ctx, engine.InstanceRequest{Instance: r.in.XML()})
+	res := schema.ValidateContext(ctx, engine.InstanceRequest{Instance: input})
 	if !res.Valid && ctx.Err() == nil {
 		r.fail("Report input has errors: " + joinDiagnostics(res.Diagnostics))
+		return false
 	}
+	return true
 }
 
-func (r *run) createReport(ctx context.Context, s *scenario, wellformed bool) {
+func (r *run) createReport(ctx context.Context, s *scenario, wellformed bool, input string) {
 	doc := r.source
 	if !wellformed {
 		w := &xmlWriter{}
@@ -224,7 +234,7 @@ func (r *run) createReport(ctx context.Context, s *scenario, wellformed bool) {
 		doc = w.String()
 	}
 	report, err := s.report.transform(ctx, engine.TransformRequest{
-		Source: r.in.XML(), ParamExprs: map[string]string{"input-document": xpathDocument(doc)}})
+		Source: input, ParamExprs: map[string]string{"input-document": xpathDocument(doc)}})
 	if err != nil {
 		r.fail("Can not create final report: " + err.Error())
 		return

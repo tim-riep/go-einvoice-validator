@@ -438,3 +438,19 @@ func TestSVRLIsReducedToSchema(t *testing.T) {
 		t.Error(s)
 	}
 }
+
+func TestEscapeXML(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                           "",
+		"plain äöü €":                "plain äöü €",
+		`<a b="c">&</a>`:             "&lt;a b=&quot;c&quot;&gt;&amp;&lt;/a&gt;",
+		"1\t2\n3\r4":                 "1&#9;2&#10;3&#13;4",
+		"\x00a\uFFFEb\uFFFF":         "\uFFFDa\uFFFDb\uFFFD",
+		"\uFFFD kept, \xff\xfe, end": "\uFFFD kept, \uFFFD\uFFFD, end",
+		"ü\xc3":                      "ü\uFFFD",
+	} {
+		if got := escapeXML(in); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+}
