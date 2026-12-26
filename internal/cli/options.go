@@ -28,6 +28,8 @@ type options struct {
 	logLevel     slog.Level
 	help         bool
 	version      bool
+	gcPercent    int   // 0: not given
+	memoryLimit  int64 // bytes, 0: not given
 
 	daemon     bool // any daemon option was given
 	host       string
@@ -60,6 +62,10 @@ whose *.xml files are checked; without FILE the document is read from stdin.
   -d, --debug                    Print some more debug information
   -l, --log-level level          off, error, warn, info, debug or trace (default: off)
   -X, --debug-logging            Alias for -l debug
+      --gc-percent n|off         Garbage collection: higher is faster and needs more
+                                 memory (default: GOGC, else 400); off needs a limit
+      --memory-limit size        Soft limit: collect garbage more often when memory use
+                                 gets near it, e.g. 2GiB (default: GOMEMLIMIT, else none)
   -V, --version                  Print the version
   -?, --help                     Print this help message
 
@@ -139,6 +145,8 @@ func parseOptions(args []string) (*options, error) {
 	add(option{flag: &o.debug}, "-d", "--debug")
 	add(option{flag: &debugLog}, "-X", "--debug-logging")
 	add(option{value: func(v string) error { return parseLevel(v, &o.logLevel) }}, "-l", "--log-level")
+	add(option{value: func(v string) error { return parseGCPercent(v, &o.gcPercent) }}, "--gc-percent")
+	add(option{value: func(v string) error { return parseSize(v, &o.memoryLimit) }}, "--memory-limit")
 	add(option{flag: &o.help}, "-?", "--help")
 	add(option{flag: &o.version}, "-V", "--version")
 	add(option{group: &o.daemon, flag: &ignored}, "-D", "--daemon")
@@ -211,7 +219,7 @@ func parseOptions(args []string) (*options, error) {
 	if !o.help && !o.version && len(o.scenarios) == 0 {
 		return nil, errors.New("missing required option --scenarios")
 	}
-	return o, nil
+	return o, o.checkGC()
 }
 
 func parseLevel(v string, l *slog.Level) error {

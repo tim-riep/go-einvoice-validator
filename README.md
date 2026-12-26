@@ -80,6 +80,21 @@ document could not be processed, 400 without a document. The daemon listens on
 `localhost:8080` (`-H`, `-P`). It has no authentication and no TLS: put a reverse
 proxy in front of it before opening it to a network.
 
+## Speed and memory
+
+On the command line and as a daemon, two options set how much memory is used to
+save CPU time:
+
+| Option | Meaning |
+|---|---|
+| `--gc-percent n` | how much memory may be added before garbage is collected; higher is faster. Default: the environment variable `GOGC`, else 400 |
+| `--memory-limit size` | soft limit such as `2GiB`: garbage is collected more often when memory use gets near it. Default: `GOMEMLIMIT`, else none |
+
+`--gc-percent off` collects garbage only because of the limit, so it needs one. A
+limit that is too low makes the program slow: 2,000 invoices took 4.2 s with 300 MiB
+and 1.8 s with 600 MiB. Programs that use the library set this up themselves, with
+`GOGC` and `GOMEMLIMIT` or package `runtime/debug`.
+
 ## Library
 
 ```go
@@ -166,33 +181,33 @@ On the command line:
 
 | | go-einvoice-validator | KoSIT Validator 1.6.3, 10 runs of 10,000 |
 |---|---|---|
-| Total time | 127 s | 400 s |
-| Invoices per second | 788 | 250 |
-| CPU time per invoice | 10.7 ms | 7.8 ms |
-| Peak memory | 245 MB | 2.4 GB |
+| Total time | 95 s | 400 s |
+| Invoices per second | 1,057 | 250 |
+| CPU time per invoice | 7.7 ms | 7.8 ms |
+| Peak memory | 581 MB | 2.4 GB |
 
 The original checks one document after the other on the command line and keeps
 all results in memory: with the default heap of 6 GB, a single run ran out of
 memory after about 61,000 invoices.
 
-This port is about 3 times as fast here only because it uses all cores.
+This port is about 4 times as fast here only because it uses all cores.
 
 As a daemon, both with 10 threads and 20 parallel requests from a client on the
 same machine:
 
 | | go-einvoice-validator | KoSIT Validator 1.6.3 |
 |---|---|---|
-| Total time | 133 s | 69 s |
-| Invoices per second | 750 | 1,455 |
-| CPU time per invoice | 11.2 ms | 5.8 ms |
-| Median response time | 25.8 ms | 12.4 ms |
-| Peak memory | 175 MB | 1.1 GB |
+| Total time | 95 s | 69 s |
+| Invoices per second | 1,056 | 1,455 |
+| CPU time per invoice | 7.9 ms | 5.8 ms |
+| Median response time | 17.3 ms | 12.4 ms |
+| Peak memory | 593 MB | 1.1 GB |
 
-With all cores in use, the original is about twice as fast, because it needs about
-half the CPU time per invoice. Both accepted all invoices.
+With all cores in use, the original is about 1.4 times as fast, because it needs
+less CPU time per invoice once the JVM has warmed up. Both accepted all invoices.
 
-Each was measured once, on battery power. A second run of the daemons with 30,000
-invoices in reverse order gave a similar ratio (1.8).
+Each was measured once, on battery power, this port with its default settings. With
+`--gc-percent 100` the daemon needed only 175 MB, but 133 s.
 
 ## Development
 
