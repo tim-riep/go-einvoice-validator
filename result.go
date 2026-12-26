@@ -178,7 +178,7 @@ func CompileConditions(exprs []string, ns []Namespace) (*Conditions, error) {
 // Eval returns the effective boolean value of every expression for the XML
 // document doc. An expression that fails counts as false.
 func (c *Conditions) Eval(ctx context.Context, doc string) ([]bool, error) {
-	s, err := c.c.eval(ctx, doc)
+	s, err := c.c.eval(ctx, engine.TransformRequest{Source: doc})
 	if err != nil {
 		return nil, err
 	}

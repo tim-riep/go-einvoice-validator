@@ -51,6 +51,19 @@ func diagnosticsError(ds []engine.Diagnostic) error {
 	return nil
 }
 
+// parseDocument parses src, which comes from uri ("" if unknown), for use in
+// several runs.
+func parseDocument(src, uri string) (*engine.Document, error) {
+	d, ds := engine.ParseDocument(engine.DocumentRequest{Source: src, SourceURI: uri})
+	if d == nil {
+		if msg := joinDiagnostics(ds); msg != "" {
+			return nil, errors.New(strings.TrimPrefix(msg, "source: "))
+		}
+		return nil, errors.New("document can not be parsed")
+	}
+	return d, nil
+}
+
 // compileSchema compiles the schemas of req for validating many documents.
 func compileSchema(req engine.ValidateRequest) (*engine.Schema, error) {
 	s, ds := engine.CompileSchema(req)
@@ -211,13 +224,8 @@ func staticError(conds []condition) error {
 	return nil
 }
 
-// eval returns one letter per condition: T (true), F (false) or E (error).
-func (c *conditions) eval(ctx context.Context, source string) (string, error) {
-	return c.sheet.transform(ctx, engine.TransformRequest{Source: source})
-}
-
-// xpathDocument returns an XPath expression whose value is the document node
-// of the given document.
-func xpathDocument(doc string) string {
-	return "parse-xml('" + strings.ReplaceAll(doc, "'", "''") + "')"
+// eval evaluates the conditions on the source of req. It returns one letter per
+// condition: T (true), F (false) or E (error).
+func (c *conditions) eval(ctx context.Context, req engine.TransformRequest) (string, error) {
+	return c.sheet.transform(ctx, req)
 }

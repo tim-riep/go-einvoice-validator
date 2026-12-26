@@ -359,6 +359,8 @@ func TestEncodings(t *testing.T) {
 		"unknown encoding": {[]byte(`<?xml version="1.0" encoding="nonsense"?>` + body), false},
 		"empty":            {nil, false},
 		"unbound prefix":   {[]byte(`<x:a/>`), false},
+		"same attribute":   {[]byte(`<a b="1" b="2"/>`), false},
+		"two roots":        {[]byte(`<a/><b/>`), false},
 	} {
 		in, err := NewInput(tt.doc, name)
 		if err != nil {

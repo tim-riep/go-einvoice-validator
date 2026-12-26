@@ -66,7 +66,7 @@ type run struct {
 	*Check
 	in     *ReportInput
 	name   string
-	source string // the document in UTF-8
+	doc    *engine.Document // nil if not well-formed
 	report string
 	accept Recommendation
 }
@@ -83,7 +83,7 @@ func (c *Check) Check(ctx context.Context, input *Input) *Result {
 		Hash:              input.hash,
 		DocumentReference: input.name,
 	}}
-	wellformed := r.parse(ctx, input.content)
+	wellformed := r.parse(input.content)
 	s := c.configs[0].fallback
 	if wellformed {
 		s = r.selectScenario(ctx)
@@ -95,11 +95,7 @@ func (c *Check) Check(ctx context.Context, input *Input) *Result {
 			r.validateSchematron(ctx, s)
 		}
 	}
-	reportInput := r.in.XML()
-	if !r.validateReportInput(ctx, reportInput) {
-		reportInput = r.in.XML() // with the new processing error
-	}
-	r.createReport(ctx, s, wellformed, reportInput)
+	r.createReport(ctx, s, r.reportInput(ctx))
 	r.computeAcceptance(ctx, s, wellformed)
 	if err := ctx.Err(); err != nil {
 		r.accept = Undefined
@@ -117,21 +113,14 @@ func (r *run) fail(msg string) {
 	r.in.ProcessingErrors = append(r.in.ProcessingErrors, msg)
 }
 
-func (r *run) parse(ctx context.Context, content []byte) bool {
+// parse reads the document once; all steps share the result.
+func (r *run) parse(content []byte) bool {
 	src, err := decodeXML(content)
 	if err == nil && strings.TrimSpace(src) == "" {
 		err = errors.New("premature end of file")
 	}
 	if err == nil {
-		// parse-xml accepts less than the source parser: it also refuses
-		// unbound prefixes. For other mistakes the latter has the better message.
-		err = diagnosticsError(engine.EvalXPathContext(ctx, engine.XPathRequest{
-			Expression: "exists(parse-xml($doc))", Variables: map[string]string{"doc": src}}).Diagnostics)
-		if err != nil {
-			if e := diagnosticsError(engine.EvalXPathContext(ctx, engine.XPathRequest{Expression: "true()", Source: src}).Diagnostics); e != nil {
-				err = e
-			}
-		}
+		r.doc, err = parseDocument(src, r.name)
 	}
 	if err != nil {
 		msg := fmt.Sprintf("Error while reading resource %s: %v", r.name, err)
@@ -139,14 +128,13 @@ func (r *run) parse(ctx context.Context, content []byte) bool {
 		r.fail(msg)
 		return false
 	}
-	r.source = src
 	return true
 }
 
 // selectScenario returns the one scenario that matches, else the fallback.
 func (r *run) selectScenario(ctx context.Context) *scenario {
 	fallback := r.configs[0].fallback
-	m, err := r.match.eval(ctx, r.source)
+	m, err := r.match.eval(ctx, engine.TransformRequest{Document: r.doc})
 	if err != nil {
 		r.fail("Error selecting scenario: " + err.Error())
 		return fallback
@@ -169,7 +157,7 @@ func (r *run) selectScenario(ctx context.Context) *scenario {
 }
 
 func (r *run) validateSchema(ctx context.Context, s *scenario) {
-	res := s.schema.ValidateContext(ctx, engine.InstanceRequest{Instance: r.source})
+	res := s.schema.ValidateContext(ctx, engine.InstanceRequest{Document: r.doc})
 	if ctx.Err() != nil {
 		r.fail("Error processing schema validation for scenario " + s.def.Name + ": " + ctx.Err().Error())
 		return
@@ -191,7 +179,7 @@ func (r *run) validateSchema(ctx context.Context, s *scenario) {
 func (r *run) validateSchematron(ctx context.Context, s *scenario) {
 	for i, x := range s.schematrons {
 		res := SchematronResult{Resource: s.def.Schematrons[i].Resource}
-		svrl, err := x.transform(ctx, engine.TransformRequest{Source: r.source, SourceURI: r.name})
+		svrl, err := x.transform(ctx, engine.TransformRequest{Document: r.doc})
 		if err == nil {
 			res.Output, err = parseSVRL(svrl)
 		}
@@ -209,32 +197,53 @@ var reportInputSchema = sync.OnceValues(func() (*engine.Schema, error) {
 		Schemas: []string{xsd.CreateReportInput, xsd.Scenarios, xsd.SVRL, xsd.XML}})
 })
 
-// validateReportInput checks the report input against its schema, which finds
-// Schematron stylesheets whose output the framework does not define. If it is
-// not valid, that is recorded as a processing error.
-func (r *run) validateReportInput(ctx context.Context, input string) bool {
-	schema, err := reportInputSchema()
-	if err != nil {
-		r.fail("Can not load the schema of the report input: " + err.Error())
-		return false
+// reportInput returns the report input as a document. It is checked against its
+// schema, which finds Schematron stylesheets whose output the framework does
+// not define. If it is not valid, that is recorded as a processing error, which
+// the returned document contains. It is nil if there is no such document.
+func (r *run) reportInput(ctx context.Context) *engine.Document {
+	doc, err := parseDocument(r.in.XML(), "")
+	if err == nil {
+		err = r.validateReportInput(ctx, doc)
 	}
-	res := schema.ValidateContext(ctx, engine.InstanceRequest{Instance: input})
-	if !res.Valid && ctx.Err() == nil {
-		r.fail("Report input has errors: " + joinDiagnostics(res.Diagnostics))
-		return false
+	if err == nil {
+		return doc
 	}
-	return true
+	r.fail(err.Error())
+	if doc, err = parseDocument(r.in.XML(), ""); err != nil {
+		r.fail("Can not create final report: " + err.Error())
+	}
+	return doc
 }
 
-func (r *run) createReport(ctx context.Context, s *scenario, wellformed bool, input string) {
-	doc := r.source
-	if !wellformed {
+func (r *run) validateReportInput(ctx context.Context, doc *engine.Document) error {
+	schema, err := reportInputSchema()
+	if err != nil {
+		return fmt.Errorf("Can not load the schema of the report input: %w", err)
+	}
+	res := schema.ValidateContext(ctx, engine.InstanceRequest{Document: doc})
+	if !res.Valid && ctx.Err() == nil {
+		return errors.New("Report input has errors: " + joinDiagnostics(res.Diagnostics))
+	}
+	return nil
+}
+
+func (r *run) createReport(ctx context.Context, s *scenario, input *engine.Document) {
+	if input == nil {
+		return
+	}
+	doc := r.doc
+	var err error
+	if doc == nil {
 		w := &xmlWriter{}
 		w.elem("error-message", r.in.SyntaxErrors[0].Message)
-		doc = w.String()
+		doc, err = parseDocument(w.String(), "")
 	}
-	report, err := s.report.transform(ctx, engine.TransformRequest{
-		Source: input, ParamExprs: map[string]string{"input-document": xpathDocument(doc)}})
+	var report string
+	if err == nil {
+		report, err = s.report.transform(ctx, engine.TransformRequest{
+			Document: input, ParamDocuments: map[string]*engine.Document{"input-document": doc}})
+	}
 	if err != nil {
 		r.fail("Can not create final report: " + err.Error())
 		return
@@ -251,7 +260,7 @@ func (r *run) computeAcceptance(ctx context.Context, s *scenario, wellformed boo
 		return
 	}
 	if s.accept != nil {
-		v, err := s.accept.eval(ctx, r.report)
+		v, err := s.accept.eval(ctx, engine.TransformRequest{Source: r.report})
 		if err != nil || v == "E" {
 			r.accept = Undefined
 			r.fail(fmt.Sprintf("Error evaluating accept recommendation: %s", s.def.AcceptMatch))
