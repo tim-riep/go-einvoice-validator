@@ -3,6 +3,6 @@ module github.com/tim-riep/go-einvoice-validator
 go 1.25.0
 
 require (
-	github.com/tim-riep/go-xslt v0.5.1
+	github.com/tim-riep/go-xslt v0.5.2
 	golang.org/x/text v0.39.0
 )
