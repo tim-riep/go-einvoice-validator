@@ -1,0 +1,4 @@
+# Copied unmodified from the KoSIT XML Validator; tests depend on the bytes.
+testdata/** -text
+internal/xsd/*.xsd -text
+internal/xsd/*.xsl -text
