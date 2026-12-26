@@ -1,0 +1,5 @@
+/go-einvoice-validator
+/dist/
+*.test
+*.out
+/testdata/local/

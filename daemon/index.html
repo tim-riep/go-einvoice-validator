@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<!--
+  Copyright 2026 Tim Riep
+  Licensed under the Apache License, Version 2.0; SPDX-License-Identifier: Apache-2.0
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>go-einvoice-validator</title>
+<style>
+:root { color-scheme: light dark; --line: color-mix(in srgb, CanvasText 20%, Canvas); }
+body { font: 16px/1.5 system-ui, sans-serif; max-width: 62rem; margin: 2rem auto; padding: 0 1rem; }
+h1 { font-size: 1.5rem; margin: 0; }
+#drop { display: block; margin: 1.5rem 0; padding: 2.5rem 1rem; text-align: center; border: 2px dashed var(--line); border-radius: .5rem; cursor: pointer; }
+#drop.over, #drop:focus-within { border-color: Highlight; }
+#status { font-weight: 600; }
+#status.ok { color: light-dark(#176c2d, #6fd48a); }
+#status.bad { color: light-dark(#a8201a, #ff8f88); }
+iframe { width: 100%; height: 38rem; border: 1px solid var(--line); background: #fff; }
+pre { overflow: auto; max-height: 38rem; padding: 1rem; border: 1px solid var(--line); font-size: .85rem; }
+footer { margin-top: 2rem; padding-top: 1rem; border-top: 1px solid var(--line); font-size: .85rem; }
+</style>
+</head>
+<body>
+<h1>go-einvoice-validator</h1>
+<p>Check an XML document against the loaded <a href="/server/config">configuration</a>. Service state: <a href="/server/health">health</a>.</p>
+<label id="drop">Choose an XML file or drop it here<br><input type="file" id="file" accept=".xml,application/xml,text/xml"></label>
+<p id="status" role="status"></p>
+<iframe id="html" title="Report" sandbox hidden></iframe>
+<details id="details" hidden><summary>Report XML</summary><pre id="xml"></pre></details>
+<h2>HTTP interface</h2>
+<pre>curl --data-binary @invoice.xml -H "Content-Type: application/xml" <span id="origin"></span>/invoice.xml</pre>
+<p>200: acceptable · 406: rejected · 422: not well-formed or processing error</p>
+<footer>A Go port of the <a href="https://github.com/itplr-kosit/validator">KoSIT XML Validator</a>, on whose ideas, processing model and formats it is based. Not an official KoSIT product. Apache License 2.0.</footer>
+<script>
+const $ = id => document.getElementById(id);
+$("origin").textContent = location.origin;
+async function check(file) {
+  const status = $("status");
+  $("html").hidden = $("details").hidden = true;
+  status.className = "";
+  status.textContent = "Checking " + file.name + " …";
+  try {
+    const r = await fetch("/" + encodeURIComponent(file.name), { method: "POST", headers: { "Content-Type": "application/xml" }, body: file });
+    const text = await r.text();
+    const label = { 200: "acceptable", 406: "rejected", 422: "not well-formed or processing error" }[r.status] || "error " + r.status;
+    status.textContent = file.name + ": " + label;
+    status.className = r.ok ? "ok" : "bad";
+    $("xml").textContent = text;
+    $("details").hidden = false;
+    const html = new DOMParser().parseFromString(text, "application/xml").getElementsByTagNameNS("http://www.w3.org/1999/xhtml", "html")[0];
+    if (html) {
+      // As XHTML, because the elements can have a namespace prefix.
+      URL.revokeObjectURL($("html").src);
+      $("html").src = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(html)], { type: "application/xhtml+xml" }));
+      $("html").hidden = false;
+    } else {
+      $("details").open = true;
+    }
+  } catch (e) {
+    status.textContent = "Request failed: " + e.message;
+    status.className = "bad";
+  }
+}
+$("file").onchange = e => { if (e.target.files[0]) check(e.target.files[0]); e.target.value = ""; };
+const drop = $("drop");
+drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); if (e.dataTransfer.files[0]) check(e.dataTransfer.files[0]); };
+</script>
+</body>
+</html>
