@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/tim-riep/go-xslt/engine"
@@ -161,8 +162,7 @@ func (r *run) selectScenario(ctx context.Context) *scenario {
 }
 
 func (r *run) validateSchema(ctx context.Context, s *scenario) {
-	res := engine.ValidateContext(ctx, engine.ValidateRequest{
-		Schemas: s.schema.sources, BaseDir: s.schema.baseDir, Security: s.schema.security, Instance: r.source})
+	res := s.schema.ValidateContext(ctx, engine.InstanceRequest{Instance: r.source})
 	if ctx.Err() != nil {
 		r.fail("Error processing schema validation for scenario " + s.def.Name + ": " + ctx.Err().Error())
 		return
@@ -196,11 +196,21 @@ func (r *run) validateSchematron(ctx context.Context, s *scenario) {
 	}
 }
 
+// reportInputSchema returns the schema of the report input, compiled once.
+var reportInputSchema = sync.OnceValues(func() (*engine.Schema, error) {
+	return compileSchema(engine.ValidateRequest{
+		Schemas: []string{xsd.CreateReportInput, xsd.Scenarios, xsd.SVRL, xsd.XML}})
+})
+
 // validateReportInput checks the report input against its schema, which finds
 // Schematron stylesheets whose output the framework does not define.
 func (r *run) validateReportInput(ctx context.Context) {
-	res := engine.ValidateContext(ctx, engine.ValidateRequest{
-		Schemas: []string{xsd.CreateReportInput, xsd.Scenarios, xsd.SVRL, xsd.XML}, Instance: r.in.XML()})
+	schema, err := reportInputSchema()
+	if err != nil {
+		r.fail("Can not load the schema of the report input: " + err.Error())
+		return
+	}
+	res := schema.ValidateContext(ctx, engine.InstanceRequest{Instance: r.in.XML()})
 	if !res.Valid && ctx.Err() == nil {
 		r.fail("Report input has errors: " + joinDiagnostics(res.Diagnostics))
 	}

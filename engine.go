@@ -51,6 +51,18 @@ func diagnosticsError(ds []engine.Diagnostic) error {
 	return nil
 }
 
+// compileSchema compiles the schemas of req for validating many documents.
+func compileSchema(req engine.ValidateRequest) (*engine.Schema, error) {
+	s, ds := engine.CompileSchema(req)
+	if s == nil {
+		if err := diagnosticsError(ds); err != nil {
+			return nil, err
+		}
+		return nil, errors.New("schema can not be compiled")
+	}
+	return s, nil
+}
+
 // stylesheet is a compiled XSLT stylesheet of the repository.
 type stylesheet struct {
 	compiled *engine.Stylesheet

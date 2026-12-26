@@ -289,7 +289,7 @@ func TestResolving(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		x := &loader{dir: abs, sheets: map[string]*stylesheet{}, schemas: map[string]*schema{}}
+		x := &loader{dir: abs, sheets: map[string]*stylesheet{}, schemas: map[string]*engine.Schema{}}
 		x.security.AllowedDirs = []string{abs}
 		x.security.AllowAllFiles = all
 		return x

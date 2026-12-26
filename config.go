@@ -64,17 +64,11 @@ type Configuration struct {
 // scenario is a ScenarioDefinition ready to run.
 type scenario struct {
 	def         *ScenarioDefinition
-	schema      *schema
+	schema      *engine.Schema
 	schematrons []*stylesheet
 	report      *stylesheet
 	accept      *conditions
 	fallback    bool
-}
-
-type schema struct {
-	sources  []string
-	baseDir  string
-	security engine.Security
 }
 
 // Load reads a scenarios.xml and everything it refers to.
@@ -123,7 +117,7 @@ func Compile(def *Definition, opts ...Option) (*Configuration, error) {
 		def = &d
 	}
 
-	l := &loader{dir: repo, sheets: map[string]*stylesheet{}, schemas: map[string]*schema{}}
+	l := &loader{dir: repo, sheets: map[string]*stylesheet{}, schemas: map[string]*engine.Schema{}}
 	l.security.AllowedDirs = []string{repo}
 	l.security.AllowAllFiles = o.mode == StrictLocal
 	c := &Configuration{def: def}
@@ -160,7 +154,7 @@ type loader struct {
 	dir      string
 	security engine.Security
 	sheets   map[string]*stylesheet
-	schemas  map[string]*schema
+	schemas  map[string]*engine.Schema
 }
 
 func (l *loader) scenario(def *ScenarioDefinition) (*scenario, error) {
@@ -249,7 +243,7 @@ func (l *loader) stylesheet(r Resource) (*stylesheet, error) {
 	return s, nil
 }
 
-func (l *loader) schema(rs []Resource) (*schema, error) {
+func (l *loader) schema(rs []Resource) (*engine.Schema, error) {
 	if len(rs) == 0 {
 		return nil, errors.New("must supply schema for validation")
 	}
@@ -265,7 +259,8 @@ func (l *loader) schema(rs []Resource) (*schema, error) {
 	if s := l.schemas[key]; s != nil {
 		return s, nil
 	}
-	s := &schema{baseDir: filepath.Dir(paths[0]), security: l.security}
+	baseDir := filepath.Dir(paths[0])
+	var sources []string
 	var wrapper strings.Builder
 	for _, p := range paths {
 		b, err := os.ReadFile(p)
@@ -280,8 +275,8 @@ func (l *loader) schema(rs []Resource) (*schema, error) {
 		if err != nil {
 			return nil, fmt.Errorf("schema %s: %w", p, err)
 		}
-		s.sources = append(s.sources, src)
-		href, err := relativeURI(s.baseDir, p)
+		sources = append(sources, src)
+		href, err := relativeURI(baseDir, p)
 		if err != nil {
 			return nil, err
 		}
@@ -294,16 +289,20 @@ func (l *loader) schema(rs []Resource) (*schema, error) {
 	if len(paths) > 1 {
 		// Each schema resolves its imports against its own directory, so they
 		// are imported by location instead of being passed as text.
-		s.sources = []string{`<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="` +
+		sources = []string{`<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="` +
 			modulePath + `">` + wrapper.String() + `</xs:schema>`}
 	}
-	c, ds := xsdc.Compile(xsdc.Request{Schemas: s.sources, BaseDir: s.baseDir, Security: s.security})
+	c, ds := xsdc.Compile(xsdc.Request{Schemas: sources, BaseDir: baseDir, Security: l.security})
 	err := diagnosticsError(ds)
 	if err == nil && c == nil {
 		err = errors.New("unknown error")
 	}
 	if err == nil && len(c.Unresolved()) > 0 {
 		err = fmt.Errorf("unresolved references: %v", c.Unresolved())
+	}
+	var s *engine.Schema
+	if err == nil {
+		s, err = compileSchema(engine.ValidateRequest{Schemas: sources, BaseDir: baseDir, Security: l.security})
 	}
 	if err != nil {
 		return nil, fmt.Errorf("can not load schema %s: %w", rs[0].Location, err)

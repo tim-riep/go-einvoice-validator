@@ -147,11 +147,8 @@ invoices with deliberate mistakes:
 - The recommendation and the result of every step are the same for all 1,462
   documents.
 - The 86 reports of the test suite are the same except for time and engine name.
-- Of the generated documents, 75 reports differ: 21 malformed and 52
-  schema-invalid documents in the messages (see above), and 2 documents in one
-  warning. PEPPOL-EN16931-R120 is missing there because go-xslt 0.5.0 compares
-  `xs:decimal` values with double precision, and the amounts differ in the 14th
-  decimal place ([go-xslt#63](https://github.com/tim-riep/go-xslt/issues/63)).
+- Of the generated documents, 73 reports differ: 21 malformed and 52
+  schema-invalid documents, in the messages (see above).
 
 All 100,000 invoices of the
 [Sinabis 100k](https://huggingface.co/datasets/sinabis-group/sinabis-100k-synthetic-zugferd-xrechnung)
@@ -161,25 +158,41 @@ reports was compared too and is the same.
 
 ### Speed
 
-The same 100,000 invoices (CII) on the command line, on an Apple M4 with 10
-cores and 24 GB of memory:
+The same 100,000 invoices (CII), on an Apple M4 with 10 cores and 24 GB of
+memory, this port with go-xslt 0.5.1. In short: this port is faster on the command
+line and needs less memory, the original is faster as a server.
+
+On the command line:
 
 | | go-einvoice-validator | KoSIT Validator 1.6.3, 10 runs of 10,000 |
 |---|---|---|
-| Total time | 425 s | 400 s |
-| Invoices per second | 235 | 250 |
-| CPU time per invoice | 35 ms | 7.8 ms |
-| Peak memory | 280 MB | 2.4 GB |
+| Total time | 127 s | 400 s |
+| Invoices per second | 788 | 250 |
+| CPU time per invoice | 10.7 ms | 7.8 ms |
+| Peak memory | 245 MB | 2.4 GB |
 
-Each was measured once, on battery power, so the total times are about equal.
 The original checks one document after the other on the command line and keeps
 all results in memory: with the default heap of 6 GB, a single run ran out of
 memory after about 61,000 invoices.
 
-This port needs about 4.5 times the CPU time and makes up for it by using all
-cores. One known reason is that go-xslt 0.5.0 can not reuse compiled XML Schemas
-([go-xslt#65](https://github.com/tim-riep/go-xslt/issues/65)), so they are
-compiled again for each document. The daemons were not compared.
+This port is about 3 times as fast here only because it uses all cores.
+
+As a daemon, both with 10 threads and 20 parallel requests from a client on the
+same machine:
+
+| | go-einvoice-validator | KoSIT Validator 1.6.3 |
+|---|---|---|
+| Total time | 133 s | 69 s |
+| Invoices per second | 750 | 1,455 |
+| CPU time per invoice | 11.2 ms | 5.8 ms |
+| Median response time | 25.8 ms | 12.4 ms |
+| Peak memory | 175 MB | 1.1 GB |
+
+With all cores in use, the original is about twice as fast, because it needs about
+half the CPU time per invoice. Both accepted all invoices.
+
+Each was measured once, on battery power. A second run of the daemons with 30,000
+invoices in reverse order gave a similar ratio (1.8).
 
 ## Development
 
