@@ -174,40 +174,44 @@ reports was compared too and is the same.
 ### Speed
 
 The same 100,000 invoices (CII), on an Apple M4 with 10 cores and 24 GB of
-memory, this port with go-xslt 0.5.1. In short: this port is faster on the command
-line and needs less memory, the original is faster as a server.
+memory, this port with go-xslt 0.5.3. In short: this port is much faster on the
+command line and needs less memory. As a server both are close: this port was faster
+over the whole run, the original once it had warmed up.
 
 On the command line:
 
 | | go-einvoice-validator | KoSIT Validator 1.6.3, 10 runs of 10,000 |
 |---|---|---|
-| Total time | 95 s | 400 s |
-| Invoices per second | 1,057 | 250 |
-| CPU time per invoice | 7.7 ms | 7.8 ms |
-| Peak memory | 581 MB | 2.4 GB |
+| Total time | 74 s | 400 s |
+| Invoices per second | 1,343 | 250 |
+| CPU time per invoice | 5.2 ms | 7.8 ms |
+| Peak memory | 460 MB | 2.4 GB |
 
 The original checks one document after the other on the command line and keeps
 all results in memory: with the default heap of 6 GB, a single run ran out of
 memory after about 61,000 invoices.
 
-This port is about 4 times as fast here only because it uses all cores.
+This port is about 5 times as fast here, mainly because it uses all cores.
 
-As a daemon, both with 10 threads and 20 parallel requests from a client on the
+As a daemon, both with 10 threads and 10 parallel requests from a client on the
 same machine:
 
 | | go-einvoice-validator | KoSIT Validator 1.6.3 |
 |---|---|---|
-| Total time | 95 s | 69 s |
-| Invoices per second | 1,056 | 1,455 |
-| CPU time per invoice | 7.9 ms | 5.8 ms |
-| Median response time | 17.3 ms | 12.4 ms |
-| Peak memory | 593 MB | 1.1 GB |
+| Total time | 62 s | 68 s |
+| Invoices per second | 1,609 | 1,462 |
+| Invoices per second, second half | 1,495 | 1,656 |
+| CPU time per invoice | 4.9 ms | 5.7 ms |
+| Median response time | 5.2 ms | 5.9 ms |
+| Peak memory | 373 MB | 1.0 GB |
 
-With all cores in use, the original is about 1.4 times as fast, because it needs
-less CPU time per invoice once the JVM has warmed up. Both accepted all invoices.
+The figures of the original include the time the JVM needs to warm up. In the second
+half of the run it was about 11% faster than this port. Both accepted all invoices.
 
-Each was measured once, on battery power, this port with its default settings. With
-`--gc-percent 100` the daemon needed only 175 MB, but 133 s.
+Each was measured once, on battery power, this port with its default settings, so
+small differences mean little. A lower `--gc-percent` saves memory and costs time:
+with go-xslt 0.5.1 and 20 parallel requests, the daemon needed 175 MB and 133 s with
+100, and 593 MB and 95 s with the default of 400.
 
 ## Development
 
