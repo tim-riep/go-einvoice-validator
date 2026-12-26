@@ -116,16 +116,13 @@ func (s *stylesheet) run(ctx context.Context, req engine.TransformRequest) (engi
 	return res, nil
 }
 
-// transform runs the stylesheet on source and returns the result document.
-func (s *stylesheet) transform(ctx context.Context, req engine.TransformRequest) (string, error) {
+// transform runs a stylesheet that may have only one result document.
+func (s *stylesheet) transform(ctx context.Context, req engine.TransformRequest) (engine.Result, error) {
 	res, err := s.run(ctx, req)
-	if err != nil {
-		return "", err
+	if err == nil && len(res.SecondaryOutputs) > 0 {
+		err = errors.New("xsl:result-document is not allowed")
 	}
-	if len(res.SecondaryOutputs) > 0 {
-		return "", errors.New("xsl:result-document is not allowed")
-	}
-	return res.Output, nil
+	return res, err
 }
 
 // condition is an XPath expression whose effective boolean value is wanted.
@@ -227,5 +224,9 @@ func staticError(conds []condition) error {
 // eval evaluates the conditions on the source of req. It returns one letter per
 // condition: T (true), F (false) or E (error).
 func (c *conditions) eval(ctx context.Context, req engine.TransformRequest) (string, error) {
-	return c.sheet.transform(ctx, req)
+	res, err := c.sheet.transform(ctx, req)
+	if err != nil {
+		return "", err
+	}
+	return res.Output, nil
 }

@@ -326,7 +326,7 @@ func TestEvilStylesheets(t *testing.T) {
 		}
 		req := engine.TransformRequest{Source: `<a/>`}
 		if out, err := s.transform(t.Context(), req); err == nil {
-			t.Errorf("%s: no error, result %s", f, out)
+			t.Errorf("%s: no error, result %s", f, out.Output)
 		}
 	}
 	c := newCheck(t, "testdata/simple/scenarios.xml")
@@ -423,9 +423,13 @@ func TestConcurrentUse(t *testing.T) {
 }
 
 func TestSVRLIsReducedToSchema(t *testing.T) {
-	o, err := parseSVRL(`<svrl:schematron-output xmlns:svrl="http://purl.oclc.org/dsdl/svrl" title="T" extra="x"><svrl:unknown/>
+	d, err := parseDocument(`<svrl:schematron-output xmlns:svrl="http://purl.oclc.org/dsdl/svrl" title="T" extra="x"><svrl:unknown/>
 <svrl:failed-assert id=" a " location="/" test="1" unknown="y"><svrl:text>  some <svrl:emph>rich</svrl:emph> <b xmlns="urn:b">text</b></svrl:text>
-<svrl:diagnostic-reference diagnostic="d"><svrl:text>diag</svrl:text></svrl:diagnostic-reference></svrl:failed-assert></svrl:schematron-output>`)
+<svrl:diagnostic-reference diagnostic="d"><svrl:text>diag</svrl:text></svrl:diagnostic-reference></svrl:failed-assert></svrl:schematron-output>`, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, err := readSVRL(d)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -20,6 +20,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/tim-riep/go-xslt/engine"
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/ianaindex"
 	"golang.org/x/text/encoding/unicode"
@@ -204,6 +205,30 @@ func parseNode(s string) (*node, error) {
 		return nil, errors.New("no root element found")
 	}
 	return root, nil
+}
+
+// treeOf copies an element of a document. It adds the approximate length of the
+// element as text to size.
+func treeOf(e engine.Node, size *int) *node {
+	name := e.Name()
+	n := &node{name: xml.Name{Space: name.Space, Local: name.Local}}
+	*size += 2*len(name.Local) + 16
+	for a := range e.Attrs() {
+		an, v := a.Name(), a.Value()
+		n.attrs = append(n.attrs, xml.Attr{Name: xml.Name{Space: an.Space, Local: an.Local}, Value: v})
+		*size += len(an.Local) + len(v) + 4
+	}
+	for c := range e.Children() {
+		switch c.Kind() {
+		case engine.NodeElement:
+			n.children = append(n.children, treeOf(c, size))
+		case engine.NodeText:
+			t := c.Value()
+			n.children = append(n.children, &node{text: t})
+			*size += len(t)
+		}
+	}
+	return n
 }
 
 // xmlWriter writes the elements of the framework namespaces with fixed

@@ -12,8 +12,11 @@ package validator
 
 import (
 	"encoding/xml"
+	"errors"
 	"slices"
 	"strings"
+
+	"github.com/tim-riep/go-xslt/engine"
 )
 
 // SVRLKind is the kind of an SVRLEntry.
@@ -47,7 +50,7 @@ type SchematronOutput struct {
 	Entries []SVRLEntry
 
 	root *node
-	size int // length of the SVRL document
+	size int // approximate length of the SVRL document
 }
 
 // FailedAsserts returns the entries of kind FailedAssert.
@@ -90,16 +93,19 @@ var svrlAttrs = map[string][]string{
 
 var svrlTokenAttrs = []string{"id", "flag", "phase", "diagnostic", "property", "prefix"}
 
-// parseSVRL reads the output of a Schematron stylesheet. What the SVRL schema
+// readSVRL reads the output of a Schematron stylesheet. What the SVRL schema
 // of the framework does not define is dropped, so that report stylesheets see
 // the same structure as with the original validator.
-func parseSVRL(s string) (*SchematronOutput, error) {
-	n, err := parseNode(s)
-	if err != nil {
-		return nil, err
-	}
+func readSVRL(d *engine.Document) (*SchematronOutput, error) {
 	out := emptySchematronOutput()
-	out.size = len(s)
+	var n *node
+	for e := range d.Root().Elements() {
+		n = treeOf(e, &out.size)
+		break
+	}
+	if n == nil {
+		return nil, errors.New("no root element found")
+	}
 	out.root.attrs = svrlKnownAttrs("schematron-output", n)
 	out.Title = n.attrValue("title")
 	for _, c := range n.elems(nsSVRL, "text") {

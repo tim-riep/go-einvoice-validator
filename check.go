@@ -64,11 +64,12 @@ func (c *Check) Configurations() []*Configuration { return c.configs }
 // run is the state of one check.
 type run struct {
 	*Check
-	in     *ReportInput
-	name   string
-	doc    *engine.Document // nil if not well-formed
-	report string
-	accept Recommendation
+	in        *ReportInput
+	name      string
+	doc       *engine.Document // nil if not well-formed
+	report    string
+	reportDoc *engine.Document // report as a document
+	accept    Recommendation
 }
 
 // Check checks a document. Problems, including a cancelled context, are part
@@ -179,9 +180,9 @@ func (r *run) validateSchema(ctx context.Context, s *scenario) {
 func (r *run) validateSchematron(ctx context.Context, s *scenario) {
 	for i, x := range s.schematrons {
 		res := SchematronResult{Resource: s.def.Schematrons[i].Resource}
-		svrl, err := x.transform(ctx, engine.TransformRequest{Document: r.doc})
+		svrl, err := x.transform(ctx, engine.TransformRequest{Document: r.doc, ResultDocument: true})
 		if err == nil {
-			res.Output, err = parseSVRL(svrl)
+			res.Output, err = readSVRL(svrl.Document)
 		}
 		if err != nil {
 			r.fail(fmt.Sprintf("Error processing schematron validation %s. Error is %v", res.Resource.Name, err))
@@ -239,16 +240,16 @@ func (r *run) createReport(ctx context.Context, s *scenario, input *engine.Docum
 		w.elem("error-message", r.in.SyntaxErrors[0].Message)
 		doc, err = parseDocument(w.String(), "")
 	}
-	var report string
+	var report engine.Result
 	if err == nil {
 		report, err = s.report.transform(ctx, engine.TransformRequest{
-			Document: input, ParamDocuments: map[string]*engine.Document{"input-document": doc}})
+			Document: input, OutputAndDocument: true, ParamDocuments: map[string]*engine.Document{"input-document": doc}})
 	}
 	if err != nil {
 		r.fail("Can not create final report: " + err.Error())
 		return
 	}
-	r.report = report
+	r.report, r.reportDoc = report.Output, report.Document
 }
 
 func (r *run) computeAcceptance(ctx context.Context, s *scenario, wellformed bool) {
@@ -260,7 +261,7 @@ func (r *run) computeAcceptance(ctx context.Context, s *scenario, wellformed boo
 		return
 	}
 	if s.accept != nil {
-		v, err := s.accept.eval(ctx, engine.TransformRequest{Source: r.report})
+		v, err := s.accept.eval(ctx, engine.TransformRequest{Document: r.reportDoc})
 		if err != nil || v == "E" {
 			r.accept = Undefined
 			r.fail(fmt.Sprintf("Error evaluating accept recommendation: %s", s.def.AcceptMatch))
